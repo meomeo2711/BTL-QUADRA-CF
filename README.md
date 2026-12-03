@@ -265,3 +265,11 @@ git commit -m "feat(setup): khởi tạo dự án QUADRA Coffee fullstack"
 ```
 
 Quy ước commit: `feat|fix|refactor|docs|style(scope): mô tả ngắn`.
+
+
+## Bổ sung tính năng (02/12/2026)
+
+- Đa ngôn ngữ giao diện: Tiếng Việt, English, 中文, 한국어, 日本語. Ngôn ngữ được lưu trong trình duyệt (`localStorage`).
+- Quản lý Voucher: tạo mã giảm theo phần trăm hoặc số tiền, đặt giá trị đơn tối thiểu, bật/tắt và xóa mã.
+- POS: kiểm tra mã voucher trước khi áp dụng; máy chủ kiểm tra lại điều kiện khi tạo đơn và ghi nhận lượt sử dụng khi thanh toán thành công.
+- API mới: `/api/vouchers` (danh sách, tạo, cập nhật trạng thái, xóa, kiểm tra voucher).

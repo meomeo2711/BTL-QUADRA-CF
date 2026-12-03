@@ -7,9 +7,10 @@ const tableSchema = new mongoose.Schema(
     capacity: { type: Number, default: 2 },
     status: {
       type: String,
-      enum: ['available', 'occupied', 'reserved', 'dirty'],
+      enum: ['available', 'occupied', 'cleaning'],
       default: 'available',
     },
+    occupiedAt: { type: Date, default: null },
     x: { type: Number, default: 0 }, // toạ độ trên sơ đồ
     y: { type: Number, default: 0 },
     shape: { type: String, enum: ['square', 'round'], default: 'square' },

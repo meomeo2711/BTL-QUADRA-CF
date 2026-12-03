@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   Settings as SettingsIcon, Users, Plus, Pencil, Trash2, Store, KeyRound,
-  QrCode, ShieldCheck, UserCircle, Save, X,
+  QrCode, ShieldCheck, UserCircle, Save,
 } from 'lucide-react';
 import { userApi, settingsApi, authApi } from '../api';
 import { useToast } from '../context/ToastContext';
@@ -10,10 +10,12 @@ import { formatDate } from '../utils/text';
 import Modal from '../components/Modal';
 
 const EMPTY_USER = { username: '', password: '', fullName: '', email: '', phone: '', role: 'staff', isActive: true };
+const DEFAULT_ADDRESS = '36 Hoàng Quốc Việt, Nghĩa Đô, Hà Nội';
+const DEFAULT_PHONE = '0909 000 555';
 
 export default function SettingsPage() {
   const toast = useToast();
-  const { user, isAdmin, setUser } = useAuth();
+  const { user, isAdmin } = useAuth();
 
   const [tab, setTab] = useState('shop');
   const [settings, setSettings] = useState(null);
@@ -31,7 +33,12 @@ export default function SettingsPage() {
     setLoading(true);
     try {
       const s = await settingsApi.get();
-      setSettings(s.data);
+      const loadedSettings = s.data || {};
+      setSettings({
+        ...loadedSettings,
+        address: loadedSettings.address || DEFAULT_ADDRESS,
+        phone: loadedSettings.phone || DEFAULT_PHONE,
+      });
       if (isAdmin) {
         const u = await userApi.list();
         setUsers(u.data || []);
@@ -171,6 +178,7 @@ export default function SettingsPage() {
                 <input
                   className="input"
                   value={settings.address}
+                  placeholder="36 Hoàng Quốc Việt, Nghĩa Đô, Hà Nội"
                   disabled={!isAdmin}
                   onChange={(e) => setSettings({ ...settings, address: e.target.value })}
                 />
@@ -180,6 +188,7 @@ export default function SettingsPage() {
                 <input
                   className="input"
                   value={settings.phone}
+                  placeholder="0909 000 555"
                   disabled={!isAdmin}
                   onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
                 />

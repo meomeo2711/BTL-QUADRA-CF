@@ -55,6 +55,7 @@ const orderSchema = new mongoose.Schema(
     subtotal: { type: Number, default: 0 },
     discount: { type: Number, default: 0 },
     discountType: { type: String, enum: ['amount', 'percent'], default: 'amount' },
+    voucherCode: { type: String, default: '' },
     shippingFee: { type: Number, default: 0 },
     total: { type: Number, default: 0 },
     amountPaid: { type: Number, default: 0 },

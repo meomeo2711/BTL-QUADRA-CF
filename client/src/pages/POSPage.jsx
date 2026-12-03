@@ -1,20 +1,21 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
   Search, ShoppingCart, Trash2, Plus, Minus, CreditCard, Banknote,
-  QrCode, Truck, ShoppingBag, Utensils, X, Printer, Percent, Ticket,
+  QrCode, Truck, ShoppingBag, Utensils, X, Percent, Ticket, CheckCircle2,
 } from 'lucide-react';
-import { productApi, orderApi, tableApi, settingsApi } from '../api';
+import { productApi, orderApi, tableApi, settingsApi, voucherApi } from '../api';
 import { useCartStore } from '../store/cartStore';
 import { useToast } from '../context/ToastContext';
-import { formatCurrency, searchList, matches } from '../utils/text';
+import { formatCurrency, searchList } from '../utils/text';
 import ProductOptionModal from '../components/ProductOptionModal';
 import PrintBill from '../components/PrintBill';
 import EmptyState from '../components/EmptyState';
+import { useLanguage } from '../context/LanguageContext';
 
 const ORDER_TYPES = [
-  { key: 'dine-in', label: 'Ăn tại bàn', icon: Utensils },
-  { key: 'takeaway', label: 'Mang đi', icon: ShoppingBag },
-  { key: 'delivery', label: 'Giao hàng', icon: Truck },
+  { key: 'dine-in', labelKey: 'dineIn', icon: Utensils },
+  { key: 'takeaway', labelKey: 'takeaway', icon: ShoppingBag },
+  { key: 'delivery', labelKey: 'delivery', icon: Truck },
 ];
 
 const PAYMENT_METHODS = [
@@ -25,6 +26,7 @@ const PAYMENT_METHODS = [
 
 export default function POSPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const cart = useCartStore();
 
   const [products, setProducts] = useState([]);
@@ -40,10 +42,12 @@ export default function POSPage() {
   const [payMethod, setPayMethod] = useState('cash');
   const [amountPaid, setAmountPaid] = useState('');
   const [tableOpen, setTableOpen] = useState(false);
-  const [customerOpen, setCustomerOpen] = useState(false);
   const [bill, setBill] = useState(null);
   const [qrData, setQrData] = useState('');
   const [qrError, setQrError] = useState('');
+  const [voucherCode, setVoucherCode] = useState('');
+  const [appliedVoucher, setAppliedVoucher] = useState(null);
+  const [voucherLoading, setVoucherLoading] = useState(false);
 
   // ===== Load dữ liệu =====
   const loadProducts = async () => {
@@ -94,13 +98,12 @@ export default function POSPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ===== Lọc sản phẩm (tìm kiếm không dấu) =====
+  // ===== Lọc sản phẩm =====
   const filtered = useMemo(() => {
     let list = products;
     if (activeCat !== 'all') {
       list = list.filter((p) => p.category?._id === activeCat);
     }
-    // Tìm kiếm không dấu: "ca phe" vẫn ra "Cà phê"
     list = searchList(list, keyword, ['description']);
     return list;
   }, [products, activeCat, keyword]);
@@ -124,10 +127,59 @@ export default function POSPage() {
     setSelected(null);
   };
 
+  // ===== Tạo đơn tại bàn (chưa thu tiền ngay) =====
+  const handleCreateDineInOrder = async () => {
+    if (!cart.items.length) {
+      toast.error('Giỏ hàng đang trống');
+      return;
+    }
+    if (cart.orderType === 'dine-in' && !cart.table?._id) {
+      toast.error('Vui lòng chọn bàn trước khi tạo đơn');
+      setTableOpen(true);
+      return;
+    }
+
+    try {
+      const payload = {
+        type: cart.orderType,
+        table: cart.table._id,
+        items: cart.items.map((i) => ({
+          product: i.product,
+          quantity: i.quantity,
+          size: i.size,
+          toppings: i.toppings,
+          ice: i.ice,
+          sugar: i.sugar,
+          note: i.note,
+        })),
+        customer: cart.customer,
+        discount: cart.discount,
+        discountType: cart.discountType,
+        voucherCode: appliedVoucher?.code || '',
+        shippingFee: 0,
+        note: cart.note,
+      };
+
+      const res = await orderApi.create(payload);
+      toast.success(res.message || `Đã tạo đơn cho bàn ${cart.table.name}`);
+      cart.clear();
+      setAppliedVoucher(null);
+      setVoucherCode('');
+      await loadTables();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
   // ===== Thanh toán =====
   const openPayment = () => {
     if (!cart.items.length) {
       toast.error('Giỏ hàng đang trống');
+      return;
+    }
+    if (cart.orderType === 'dine-in' && !cart.table?._id) {
+      toast.error('Vui lòng chọn bàn cho đơn Ăn tại bàn');
+      setTableOpen(true);
       return;
     }
     setAmountPaid(String(cart.total()));
@@ -152,7 +204,38 @@ export default function POSPage() {
     }
   };
 
+  const applyVoucher = async () => {
+    if (!voucherCode.trim()) return toast.error(t('enterCode'));
+    setVoucherLoading(true);
+    try {
+      const result = await voucherApi.validate({ code: voucherCode.trim(), subtotal: cart.subtotal() });
+      const v = result.data.voucher;
+      setAppliedVoucher(v);
+      cart.setDiscount(v.value);
+      cart.setDiscountType(v.type === 'PERCENT' ? 'percent' : 'amount');
+      toast.success(t('voucherApplied'));
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setVoucherLoading(false);
+    }
+  };
+
+  const removeVoucher = () => {
+    setAppliedVoucher(null);
+    setVoucherCode('');
+    cart.setDiscount(0);
+    cart.setDiscountType('amount');
+  };
+
   const handlePay = async () => {
+    if (cart.orderType === 'dine-in' && !cart.table?._id) {
+      toast.error('Vui lòng chọn bàn cho đơn Ăn tại bàn');
+      setPayOpen(false);
+      setTableOpen(true);
+      return;
+    }
+
     try {
       const payload = {
         type: cart.orderType,
@@ -169,6 +252,7 @@ export default function POSPage() {
         customer: cart.customer,
         discount: cart.discount,
         discountType: cart.discountType,
+        voucherCode: appliedVoucher?.code || '',
         shippingFee: cart.orderType === 'delivery' ? cart.shippingFee : 0,
         note: cart.note,
       };
@@ -182,7 +266,9 @@ export default function POSPage() {
       setBill(paid.data);
       setPayOpen(false);
       cart.clear();
-      loadTables();
+      setAppliedVoucher(null);
+      setVoucherCode('');
+      await loadTables();
       toast.success(`Thanh toán thành công • ${formatCurrency(paid.data.total)}`);
     } catch (err) {
       toast.error(err.message);
@@ -190,9 +276,17 @@ export default function POSPage() {
   };
 
   const selectTable = (table) => {
-    cart.setTable({ _id: table._id, name: table.name });
+    if (table.status === 'cleaning') {
+      toast.error(`Bàn ${table.name} đang cần dọn dẹp, vui lòng chọn bàn khác`);
+      return;
+    }
+    cart.setTable({ _id: table._id, name: table.name, status: table.status });
     setTableOpen(false);
-    toast.success(`Đã chọn bàn ${table.name}`);
+    if (table.status === 'occupied') {
+      toast.success(`Đã chọn bàn ${table.name} (Gọi thêm món)`);
+    } else {
+      toast.success(`Đã chọn bàn ${table.name}`);
+    }
   };
 
   const changeAmount = (value) => {
@@ -211,6 +305,7 @@ export default function POSPage() {
 
   const paid = Number(amountPaid) || 0;
   const change = Math.max(0, paid - cart.total());
+  const selectableTables = tables.filter((tb) => tb.status === 'available' || tb.status === 'occupied');
 
   return (
     <div className="pos-layout">
@@ -223,7 +318,7 @@ export default function POSPage() {
               className="input"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
-              placeholder="Tìm món (không dấu cũng ra: “ca phe”, “banh chuoi”...)"
+              placeholder="Tìm kiếm món ăn, đồ uống..."
             />
           </div>
         </div>
@@ -249,7 +344,7 @@ export default function POSPage() {
         {filtered.length === 0 ? (
           <EmptyState
             title="Không tìm thấy món nào"
-            message={`Không có món khớp với "${keyword}". Thử tìm không dấu ví dụ: "ca phe", "tra sua", "banh".`}
+            message={`Không có món nào khớp với từ khóa "${keyword}".`}
           />
         ) : (
           <div className="grid-cards">
@@ -266,7 +361,7 @@ export default function POSPage() {
                   ) : (
                     <div className="pc-img-ph">☕</div>
                   )}
-                  {!p.isAvailable && <span className="pc-hide">Hết hàng</span>}
+                  {!p.isAvailable && <span className="pc-hide">{t('outOfStock')}</span>}
                   {p.isFeatured && <span className="pc-featured">★</span>}
                 </div>
                 <div className="pc-body">
@@ -283,23 +378,31 @@ export default function POSPage() {
       <aside className="pos-cart">
         <div className="cart-head">
           <div className="chip-row" style={{ marginBottom: 10 }}>
-            {ORDER_TYPES.map((t) => {
-              const Icon = t.icon;
+            {ORDER_TYPES.map((typeOption) => {
+              const Icon = typeOption.icon;
               return (
                 <button
-                  key={t.key}
-                  className={`chip ${cart.orderType === t.key ? 'active' : ''}`}
-                  onClick={() => cart.setOrderType(t.key)}
+                  key={typeOption.key}
+                  className={`chip ${cart.orderType === typeOption.key ? 'active' : ''}`}
+                  onClick={() => cart.setOrderType(typeOption.key)}
                 >
-                  <Icon size={14} /> {t.label}
+                  <Icon size={14} /> {t(typeOption.labelKey)}
                 </button>
               );
             })}
           </div>
 
           {cart.orderType === 'dine-in' && (
-            <button className="btn btn-ghost btn-block" onClick={() => setTableOpen(true)}>
-              {cart.table ? `🪑 Bàn: ${cart.table.name}` : '🪑 Chọn bàn'}
+            <button
+              className={`btn ${cart.table ? 'btn-sky' : 'btn-ghost'} btn-block`}
+              onClick={() => {
+                loadTables();
+                setTableOpen(true);
+              }}
+            >
+              {cart.table
+                ? `🪑 Bàn: ${cart.table.name}${cart.table.status === 'occupied' ? ' (Gọi thêm món)' : ''}`
+                : '🪑 Chọn bàn phục vụ (Bắt buộc)'}
             </button>
           )}
 
@@ -333,7 +436,7 @@ export default function POSPage() {
 
         <div className="cart-items">
           {cart.items.length === 0 ? (
-            <EmptyState title="Giỏ hàng trống" message="Chọn món bên trái để bắt đầu" icon={<ShoppingCart size={26} />} />
+            <EmptyState title={t('emptyCart')} message={t('selectProduct')} icon={<ShoppingCart size={26} />} />
           ) : (
             cart.items.map((i) => (
               <div className="cart-item" key={i.key}>
@@ -344,7 +447,7 @@ export default function POSPage() {
                     {i.size && <span>{i.size}</span>}
                     {i.ice !== '100' && <span>Đá {i.ice}%</span>}
                     {i.sugar !== '100' && <span>Đường {i.sugar}%</span>}
-                    {i.toppings?.length > 0 && <span>+{i.toppings.map((t) => t.name).join(', ')}</span>}
+                    {i.toppings?.length > 0 && <span>+{i.toppings.map((tp) => tp.name).join(', ')}</span>}
                   </div>
                   <div className="ci-qty">
                     <button className="btn btn-ghost btn-sm" onClick={() => cart.updateQuantity(i.key, i.quantity - 1)}>
@@ -367,10 +470,10 @@ export default function POSPage() {
 
         <div className="cart-foot">
           <div className="cart-sum">
-            <div><span>Tạm tính</span><span>{formatCurrency(cart.subtotal())}</span></div>
+            <div><span>{t('subtotal')}</span><span>{formatCurrency(cart.subtotal())}</span></div>
             {cart.discount > 0 && (
               <div style={{ color: 'var(--danger)' }}>
-                <span>Giảm giá</span>
+                <span>{t('discount')}</span>
                 <span>-{formatCurrency(cart.discountAmount())}</span>
               </div>
             )}
@@ -388,12 +491,34 @@ export default function POSPage() {
               </div>
             )}
             <div className="cart-total">
-              <span>TỔNG</span>
+              <span>{t('total').toUpperCase()}</span>
               <span>{formatCurrency(cart.total())}</span>
             </div>
           </div>
 
           <div className="cart-actions">
+            <div className="field" style={{ marginBottom: 10 }}>
+              <label>{t('vouchers')}</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input
+                  className="input"
+                  value={voucherCode}
+                  onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
+                  placeholder={t('enterCode')}
+                  disabled={Boolean(appliedVoucher)}
+                />
+                {appliedVoucher ? (
+                  <button className="btn btn-ghost btn-sm" onClick={removeVoucher}>{t('remove')}</button>
+                ) : (
+                  <button className="btn btn-sm" onClick={applyVoucher} disabled={voucherLoading}>{t('apply')}</button>
+                )}
+              </div>
+              {appliedVoucher && (
+                <small style={{ color: 'var(--success)', display: 'block', marginTop: 5 }}>
+                  {appliedVoucher.code} · {appliedVoucher.type === 'PERCENT' ? `${appliedVoucher.value}%` : formatCurrency(appliedVoucher.value)}
+                </small>
+              )}
+            </div>
             <div className="discount-row">
               <div className="chip-row">
                 <button
@@ -417,10 +542,23 @@ export default function POSPage() {
                 placeholder="Chiết khấu"
               />
             </div>
+
+            {cart.orderType === 'dine-in' && (
+              <button className="btn btn-sky btn-block" onClick={handleCreateDineInOrder}>
+                <CheckCircle2 size={16} /> Tạo đơn tại bàn (Thanh toán sau)
+              </button>
+            )}
+
             <button className="btn btn-lg btn-block" onClick={openPayment}>
-              <CreditCard size={17} /> Thanh toán ({cart.itemCount()} món)
+              <CreditCard size={17} /> Thanh toán ngay ({cart.itemCount()} món)
             </button>
-            <button className="btn btn-ghost btn-block btn-sm" onClick={() => cart.clear()}>
+            <button
+              className="btn btn-ghost btn-block btn-sm"
+              onClick={() => {
+                cart.clear();
+                removeVoucher();
+              }}
+            >
               <X size={14} /> Xoá giỏ
             </button>
           </div>
@@ -435,29 +573,56 @@ export default function POSPage() {
         onConfirm={confirmOptions}
       />
 
-      {/* ===== Modal chọn bàn ===== */}
+      {/* ===== Modal chọn bàn (Chỉ cho chọn Trống hoặc Có khách để gọi thêm) ===== */}
       {tableOpen && (
         <div className="modal-backdrop" onClick={() => setTableOpen(false)}>
           <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <h3>Chọn bàn</h3>
+              <h3>Chọn bàn phục vụ</h3>
               <button className="btn btn-ghost btn-icon" onClick={() => setTableOpen(false)}>
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body">
-              <div className="table-grid">
-                {tables
-                  .filter((t) => t.status === 'available')
-                  .map((t) => (
-                    <button key={t._id} className="table-chip" onClick={() => selectTable(t)}>
-                      <b>{t.name}</b>
-                      <span>{t.area}</span>
-                    </button>
-                  ))}
+              <div style={{ display: 'flex', gap: 14, marginBottom: 14, fontSize: 12.5 }}>
+                <span>🟢 <b>Trống:</b> Nhận khách mới</span>
+                <span>🔵 <b>Có khách:</b> Gọi thêm món</span>
+                <span>🟡 <b>Cần dọn:</b> Tạm khóa</span>
               </div>
-              {tables.filter((t) => t.status === 'available').length === 0 && (
-                <EmptyState title="Không có bàn trống" message="Tất cả bàn đang có khách" />
+              <div className="table-grid">
+                {tables.map((tb) => {
+                  const isCleaning = tb.status === 'cleaning';
+                  const isOccupied = tb.status === 'occupied';
+                  return (
+                    <button
+                      key={tb._id}
+                      className="table-chip"
+                      disabled={isCleaning}
+                      onClick={() => selectTable(tb)}
+                      style={{
+                        opacity: isCleaning ? 0.55 : 1,
+                        cursor: isCleaning ? 'not-allowed' : 'pointer',
+                        borderColor: isOccupied ? '#3b82f6' : isCleaning ? '#f59e0b' : undefined,
+                        backgroundColor: isOccupied ? '#eff6ff' : isCleaning ? '#fffbeb' : undefined,
+                      }}
+                    >
+                      <b>{tb.name}</b>
+                      <span>{tb.area}</span>
+                      <small
+                        style={{
+                          marginTop: 4,
+                          fontWeight: 600,
+                          color: isOccupied ? '#2563eb' : isCleaning ? '#d97706' : '#16a34a',
+                        }}
+                      >
+                        {isOccupied ? 'Có khách (Gọi thêm)' : isCleaning ? 'Cần dọn' : 'Trống'}
+                      </small>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectableTables.length === 0 && (
+                <EmptyState title="Không có bàn khả dụng" message="Tất cả các bàn đều đang cần dọn dẹp" />
               )}
             </div>
           </div>
@@ -469,25 +634,28 @@ export default function POSPage() {
         <div className="modal-backdrop" onClick={() => setPayOpen(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <h3>Thanh toán</h3>
+              <h3>{t('payment')}</h3>
               <button className="btn btn-ghost btn-icon" onClick={() => setPayOpen(false)}>
                 <X size={16} />
               </button>
             </div>
             <div className="modal-body">
               <div className="pay-summary">
-                <div><span>Tạm tính</span><span>{formatCurrency(cart.subtotal())}</span></div>
+                {cart.orderType === 'dine-in' && cart.table && (
+                  <div><span>Bàn phục vụ</span><span><b>{cart.table.name}</b></span></div>
+                )}
+                <div><span>{t('subtotal')}</span><span>{formatCurrency(cart.subtotal())}</span></div>
                 {cart.discount > 0 && (
-                  <div><span>Giảm giá</span><span>-{formatCurrency(cart.discountAmount())}</span></div>
+                  <div><span>{t('discount')}</span><span>-{formatCurrency(cart.discountAmount())}</span></div>
                 )}
                 {cart.orderType === 'delivery' && cart.shippingFee > 0 && (
                   <div><span>Phí giao hàng</span><span>{formatCurrency(cart.shippingFee)}</span></div>
                 )}
-                <div className="pay-total"><span>CẦN THU</span><span>{formatCurrency(cart.total())}</span></div>
+                <div className="pay-total"><span>{t('collect')}</span><span>{formatCurrency(cart.total())}</span></div>
               </div>
 
               <div className="field" style={{ marginTop: 16 }}>
-                <label>Phương thức thanh toán</label>
+                <label>{t('paymentMethod')}</label>
                 <div className="chip-row">
                   {PAYMENT_METHODS.map((p) => {
                     const Icon = p.icon;
@@ -500,7 +668,7 @@ export default function POSPage() {
                           if (p.key === 'vietqr') fetchQR();
                         }}
                       >
-                        <Icon size={14} /> {p.label}
+                        <Icon size={14} /> {t(p.key)}
                       </button>
                     );
                   })}

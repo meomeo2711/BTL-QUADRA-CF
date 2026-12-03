@@ -3,6 +3,7 @@ const Product = require('../models/Product');
 const Table = require('../models/Table');
 const Ingredient = require('../models/Ingredient');
 const Transaction = require('../models/Transaction');
+const Voucher = require('../models/Voucher');
 const asyncHandler = require('../middleware/asyncHandler');
 const { ApiError } = require('../middleware/errorHandler');
 const { matches } = require('../utils/text');
@@ -70,7 +71,7 @@ exports.listOrders = asyncHandler(async (req, res) => {
   }
 
   let orders = await Order.find(query)
-    .populate('table', 'name area status')
+    .populate('table', 'name area status occupiedAt')
     .populate('staff', 'fullName username')
     .sort({ createdAt: -1 })
     .limit(Number(limit) || 200);
@@ -99,15 +100,26 @@ exports.getOrder = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: order });
 });
 
-/** POST /api/orders - tạo đơn (POS) */
+/** POST /api/orders - tạo đơn (POS) hoặc gọi thêm món cho bàn đang có khách */
 exports.createOrder = asyncHandler(async (req, res) => {
   const {
-    table, type = 'dine-in', items = [], customer = {},
-    discount = 0, discountType = 'amount', shippingFee = 0, note = '',
+    table,
+    type = 'dine-in',
+    items = [],
+    customer = {},
+    discount = 0,
+    discountType = 'amount',
+    shippingFee = 0,
+    note = '',
+    voucherCode = '',
   } = req.body;
 
   if (!Array.isArray(items) || items.length === 0) {
     throw new ApiError(400, 'Đơn hàng phải có ít nhất 1 món');
+  }
+
+  if (type === 'dine-in' && !table) {
+    throw new ApiError(400, 'Vui lòng chọn bàn cho hình thức Ăn tại bàn');
   }
 
   const productIds = items.map((i) => i.product);
@@ -140,15 +152,68 @@ exports.createOrder = asyncHandler(async (req, res) => {
     };
   });
 
-  const { subtotal, discountAmount, total } = calcTotal(orderItems, discount, discountType, shippingFee);
-
   let tableDoc = null;
   if (table && type === 'dine-in') {
     tableDoc = await Table.findById(table);
     if (!tableDoc) throw new ApiError(404, 'Không tìm thấy bàn');
-    tableDoc.status = 'occupied';
-    await tableDoc.save();
+    if (tableDoc.status === 'cleaning') {
+      throw new ApiError(400, `Bàn ${tableDoc.name} đang cần dọn dẹp, vui lòng chọn bàn khác hoặc xác nhận đã dọn xong`);
+    }
+
+    // Nếu bàn đang có khách và có đơn pending (chưa thanh toán) -> gọi thêm món vào đơn hiện tại
+    if (tableDoc.status === 'occupied') {
+      const existingPendingOrder = await Order.findOne({
+        table: tableDoc._id,
+        status: 'pending',
+      }).sort({ createdAt: -1 });
+
+      if (existingPendingOrder) {
+        existingPendingOrder.items.push(...orderItems);
+        if (note) {
+          existingPendingOrder.note = existingPendingOrder.note
+            ? `${existingPendingOrder.note} | ${note}`
+            : note;
+        }
+        const calc = calcTotal(
+          existingPendingOrder.items,
+          existingPendingOrder.discount,
+          existingPendingOrder.discountType,
+          existingPendingOrder.shippingFee
+        );
+        existingPendingOrder.subtotal = calc.subtotal;
+        existingPendingOrder.total = calc.total;
+        await existingPendingOrder.save();
+
+        return res.status(200).json({
+          success: true,
+          message: `Đã thêm món vào đơn bàn ${tableDoc.name}`,
+          data: existingPendingOrder,
+        });
+      }
+    }
+
+    // Cập nhật bàn sang Có khách (occupied)
+    if (tableDoc.status !== 'occupied') {
+      tableDoc.status = 'occupied';
+      tableDoc.occupiedAt = new Date();
+      await tableDoc.save();
+    }
   }
+
+  let finalDiscount = discount;
+  let finalDiscountType = discountType;
+  let voucherDoc = null;
+  if (voucherCode) {
+    voucherDoc = await Voucher.findOne({ code: String(voucherCode).trim().toUpperCase(), active: true });
+    if (!voucherDoc) throw new ApiError(400, 'Voucher không hợp lệ hoặc đã bị tắt');
+    const rawSubtotal = orderItems.reduce((sum, it) => sum + it.total, 0);
+    if (rawSubtotal < voucherDoc.minOrder) {
+      throw new ApiError(400, `Đơn tối thiểu ${voucherDoc.minOrder.toLocaleString('vi-VN')} ₫`);
+    }
+    finalDiscount = voucherDoc.value;
+    finalDiscountType = voucherDoc.type === 'PERCENT' ? 'percent' : 'amount';
+  }
+  const { subtotal, discountAmount, total } = calcTotal(orderItems, finalDiscount, finalDiscountType, shippingFee);
 
   const order = await Order.create({
     table: tableDoc ? tableDoc._id : null,
@@ -161,7 +226,8 @@ exports.createOrder = asyncHandler(async (req, res) => {
     status: 'pending',
     subtotal,
     discount: discountAmount,
-    discountType,
+    discountType: 'amount',
+    voucherCode: voucherDoc ? voucherDoc.code : '',
     shippingFee: Number(shippingFee || 0),
     total,
     note,
@@ -216,6 +282,11 @@ exports.updateOrder = asyncHandler(async (req, res) => {
     if (t) {
       order.table = t._id;
       order.tableName = t.name;
+      if (t.status === 'available') {
+        t.status = 'occupied';
+        t.occupiedAt = new Date();
+        await t.save();
+      }
     }
   }
 
@@ -227,7 +298,7 @@ exports.updateOrder = asyncHandler(async (req, res) => {
   res.status(200).json({ success: true, data: order });
 });
 
-/** POST /api/orders/:id/pay - thanh toán + trừ kho + ghi doanh thu */
+/** POST /api/orders/:id/pay - thanh toán + trừ kho + ghi doanh thu (Giữ bàn ở trạng thái occupied cho tới khi khách rời bàn) */
 exports.payOrder = asyncHandler(async (req, res) => {
   const order = await Order.findById(req.params.id);
   if (!order) throw new ApiError(404, 'Không tìm thấy đơn hàng');
@@ -245,9 +316,16 @@ exports.payOrder = asyncHandler(async (req, res) => {
   order.amountPaid = paid;
   order.change = Math.max(0, paid - order.total);
   await order.save();
+  if (order.voucherCode) await Voucher.updateOne({ code: order.voucherCode }, { $inc: { used: 1 } });
 
+  // Đảm bảo bàn đang có khách (occupied) nếu trước đó chưa cập nhật
   if (order.table) {
-    await Table.findByIdAndUpdate(order.table, { status: 'available' });
+    const tableDoc = await Table.findById(order.table);
+    if (tableDoc && tableDoc.status === 'available') {
+      tableDoc.status = 'occupied';
+      tableDoc.occupiedAt = tableDoc.occupiedAt || new Date();
+      await tableDoc.save();
+    }
   }
 
   await Transaction.create({
@@ -272,9 +350,28 @@ exports.cancelOrder = asyncHandler(async (req, res) => {
   }
   order.status = 'cancelled';
   await order.save();
+
   if (order.table) {
-    await Table.findByIdAndUpdate(order.table, { status: 'available' });
+    const tableDoc = await Table.findById(order.table);
+    if (tableDoc) {
+      // Kiểm tra xem bàn còn đơn nào đang hoạt động trong phiên ngồi hiện tại không
+      const sessionQuery = {
+        table: tableDoc._id,
+        status: { $ne: 'cancelled' },
+        _id: { $ne: order._id },
+      };
+      if (tableDoc.occupiedAt) {
+        sessionQuery.createdAt = { $gte: new Date(new Date(tableDoc.occupiedAt).getTime() - 5000) };
+      }
+      const remainingOrders = await Order.countDocuments(sessionQuery);
+      if (remainingOrders === 0) {
+        tableDoc.status = 'available';
+        tableDoc.occupiedAt = null;
+        await tableDoc.save();
+      }
+    }
   }
+
   res.status(200).json({ success: true, message: 'Đã huỷ đơn', data: order });
 });
 
@@ -287,18 +384,24 @@ exports.moveTable = asyncHandler(async (req, res) => {
 
   const newTable = await Table.findById(tableId);
   if (!newTable) throw new ApiError(404, 'Không tìm thấy bàn mới');
-  if (newTable.status === 'occupied') throw new ApiError(400, 'Bàn mới đang có khách');
+  if (newTable.status !== 'available') {
+    throw new ApiError(400, 'Chỉ có thể chuyển sang bàn đang Trống');
+  }
 
+  let inheritedOccupiedAt = new Date();
   if (order.table) {
     const oldTable = await Table.findById(order.table);
     if (oldTable) {
+      inheritedOccupiedAt = oldTable.occupiedAt || inheritedOccupiedAt;
       const otherOrders = await Order.countDocuments({
         table: oldTable._id,
         status: { $ne: 'cancelled' },
         _id: { $ne: order._id },
+        ...(oldTable.occupiedAt ? { createdAt: { $gte: new Date(new Date(oldTable.occupiedAt).getTime() - 5000) } } : {}),
       });
       if (otherOrders === 0) {
         oldTable.status = 'available';
+        oldTable.occupiedAt = null;
         await oldTable.save();
       }
     }
@@ -307,6 +410,7 @@ exports.moveTable = asyncHandler(async (req, res) => {
   order.table = newTable._id;
   order.tableName = newTable.name;
   newTable.status = 'occupied';
+  newTable.occupiedAt = inheritedOccupiedAt;
   await newTable.save();
   await order.save();
 
@@ -338,6 +442,7 @@ exports.mergeOrders = asyncHandler(async (req, res) => {
     if (t) {
       main.tableName = t.name;
       t.status = 'occupied';
+      t.occupiedAt = t.occupiedAt || new Date();
       await t.save();
     }
   }

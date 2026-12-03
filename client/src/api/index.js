@@ -76,3 +76,11 @@ export const settingsApi = {
   update: (payload) => api.put('/settings', payload),
   generateQR: (payload) => api.post('/settings/vietqr/qr', payload),
 };
+
+export const voucherApi = {
+  list: () => api.get('/vouchers'),
+  validate: (payload) => api.post('/vouchers/validate', payload),
+  create: (payload) => api.post('/vouchers', payload),
+  update: (id, payload) => api.patch(`/vouchers/${id}`, payload),
+  remove: (id) => api.delete(`/vouchers/${id}`),
+};

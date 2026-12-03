@@ -124,7 +124,7 @@ export default function OrdersPage() {
             className="input"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
-            placeholder='Tìm đơn (mã, bàn, tên khách - không dấu)...'
+            placeholder="Tìm đơn theo mã, bàn, tên khách..."
           />
         </div>
         <div className="chip-row">
@@ -175,7 +175,7 @@ export default function OrdersPage() {
                   <th>Loại</th>
                   <th>Bàn</th>
                   <th>Món</th>
-                  <th>Thu ngữ</th>
+                  <th>Thu ngân</th>
                   <th>Thanh toán</th>
                   <th>Tổng</th>
                   <th>Trạng thái</th>
@@ -265,7 +265,7 @@ export default function OrdersPage() {
             <div className="pay-summary">
               <div><span>Loại</span><span>{TYPE_LABELS[detail.type]}</span></div>
               <div><span>Bàn</span><span>{detail.tableName || '—'}</span></div>
-              <div><span>Thu ngữ</span><span>{detail.staffName}</span></div>
+              <div><span>Thu ngân</span><span>{detail.staffName}</span></div>
               <div><span>Thanh toán</span><span>{PAYMENT_LABELS[detail.paymentMethod]}</span></div>
               <div className="pay-total"><span>TỔNG</span><span>{formatCurrency(detail.total)}</span></div>
             </div>
@@ -341,10 +341,10 @@ export default function OrdersPage() {
             {tables
               .filter((t) => t.status === 'available' || t._id === moveTarget?.table?._id)
               .map((t) => (
-              <option key={t._id} value={t._id}>
-                {t.name} - {t.area}
-              </option>
-            ))}
+                <option key={t._id} value={t._id}>
+                  {t.name} - {t.area}
+                </option>
+              ))}
           </select>
         </div>
       </Modal>

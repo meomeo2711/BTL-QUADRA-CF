@@ -1,0 +1,47 @@
+{
+  // QUADRA Coffee - VS Code Debug
+  // F5 de chay Server + Client cung luc (co breakpoint, hot-reload)
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Server (nodemon)",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}\\server",
+      "runtimeExecutable": "${workspaceFolder}\\server\\node_modules\\.bin\\nodemon.cmd",
+      "runtimeArgs": ["src/index.js"],
+      "console": "integratedTerminal",
+      "restart": true,
+      "skipFiles": [
+        "<node_internals>/**"
+      ],
+      "env": {
+        "NODE_ENV": "development"
+      }
+    },
+    {
+      "name": "Client (Vite)",
+      "type": "node",
+      "request": "launch",
+      "cwd": "${workspaceFolder}\\client",
+      "program": "${workspaceFolder}\\client\\node_modules\\vite\\bin\\vite.js",
+      "console": "integratedTerminal",
+      "skipFiles": [
+        "<node_internals>/**"
+      ]
+    },
+    {
+      "name": "QUADRA Coffee: Server + Client",
+      "type": "compound",
+      "preLaunchTask": "QUADRA: Chạy MongoDB",
+      "configurations": [
+        "Server (nodemon)",
+        "Client (Vite)"
+      ],
+      "presentation": {
+        "group": "1-quadra",
+        "order": 1
+      }
+    }
+  ]
+}

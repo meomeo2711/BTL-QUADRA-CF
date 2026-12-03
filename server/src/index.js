@@ -16,6 +16,7 @@ const tableRoutes = require('./routes/tableRoutes');
 const statsRoutes = require('./routes/statsRoutes');
 const transactionRoutes = require('./routes/transactionRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const voucherRoutes = require('./routes/voucherRoutes');
 
 const app = express();
 
@@ -42,6 +43,7 @@ app.use('/api/tables', tableRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/transactions', transactionRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/vouchers', voucherRoutes);
 
 // 404 + error handler
 app.use(notFound);

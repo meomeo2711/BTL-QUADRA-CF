@@ -8,6 +8,8 @@ router.use(protect);
 
 router.get('/', tableController.list);
 router.post('/', authorize('admin'), tableController.create);
+router.post('/:id/leave', tableController.leaveTable);
+router.post('/:id/clean', tableController.cleanTable);
 router.put('/:id', authorize('admin'), tableController.update);
 router.delete('/:id', authorize('admin'), tableController.remove);
 

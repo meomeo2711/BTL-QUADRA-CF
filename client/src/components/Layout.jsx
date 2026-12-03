@@ -1,34 +1,38 @@
 import { useEffect, useState } from 'react';
 import { Outlet, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import {
-  LayoutGrid, Coffee, Package, BarChart3, Settings as SettingsIcon,
+  LayoutGrid, Coffee, Package, BarChart3, Settings as SettingsIcon, Ticket,
   Menu as MenuIcon, LogOut, Users, ReceiptText, Menu as MenuBars, X, AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ingredientApi } from '../api';
+import { useLanguage } from '../context/LanguageContext';
 
 const NAV_ITEMS = [
-  { to: '/pos', label: 'Bán hàng (POS)', icon: LayoutGrid, group: 'Vận hành' },
-  { to: '/tables', label: 'Sơ đồ bàn', icon: Coffee, group: 'Vận hành' },
-  { to: '/orders', label: 'Đơn hàng', icon: ReceiptText, group: 'Vận hành' },
-  { to: '/menu', label: 'Thực đơn', icon: MenuIcon, group: 'Quản trị' },
-  { to: '/inventory', label: 'Kho & Nguyên liệu', icon: Package, group: 'Quản trị' },
-  { to: '/stats', label: 'Thống kê & Báo cáo', icon: BarChart3, group: 'Quản trị' },
-  { to: '/settings', label: 'Cài đặt & Tài khoản', icon: SettingsIcon, group: 'Quản trị' },
+  { to: '/pos', labelKey: 'pos', icon: LayoutGrid, group: 'Vận hành' },
+  { to: '/tables', labelKey: 'tables', icon: Coffee, group: 'Vận hành' },
+  { to: '/orders', labelKey: 'orders', icon: ReceiptText, group: 'Vận hành' },
+  { to: '/vouchers', labelKey: 'vouchers', icon: Ticket, group: 'Quản trị' },
+  { to: '/menu', labelKey: 'menu', icon: MenuIcon, group: 'Quản trị' },
+  { to: '/inventory', labelKey: 'inventory', icon: Package, group: 'Quản trị' },
+  { to: '/stats', labelKey: 'stats', icon: BarChart3, group: 'Quản trị' },
+  { to: '/settings', labelKey: 'settings', icon: SettingsIcon, group: 'Quản trị' },
 ];
 
-const TITLES = {
-  '/pos': 'Bán hàng (POS)',
-  '/tables': 'Sơ đồ bàn',
-  '/orders': 'Quản lý đơn hàng',
-  '/menu': 'Quản lý thực đơn',
-  '/inventory': 'Kho & Nguyên liệu',
-  '/stats': 'Thống kê & Báo cáo',
-  '/settings': 'Cài đặt hệ thống',
+const TITLE_KEYS = {
+  '/pos': 'pos',
+  '/tables': 'tables',
+  '/orders': 'orders',
+  '/vouchers': 'vouchers',
+  '/menu': 'menu',
+  '/inventory': 'inventory',
+  '/stats': 'stats',
+  '/settings': 'settings',
 };
 
 export default function Layout() {
   const { user, logout, isAdmin } = useAuth();
+  const { language, setLanguage, t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -78,8 +82,8 @@ export default function Layout() {
 
         <nav className="nav">
           {groups.map((group) => (
-            <div key={group}>
-              <div className="nav-label">{group}</div>
+            <div key={t(group === 'Vận hành' ? 'operations' : 'management')}>
+              <div className="nav-label">{t(group === 'Vận hành' ? 'operations' : 'management')}</div>
               {NAV_ITEMS.filter((n) => n.group === group).map((item) => {
                 const Icon = item.icon;
                 const showBadge = item.to === '/inventory' && lowStockCount > 0;
@@ -91,7 +95,7 @@ export default function Layout() {
                     onClick={() => setSidebarOpen(false)}
                   >
                     <Icon size={17} />
-                    {item.label}
+                    {t(item.labelKey)}
                     {showBadge && <span className="nav-badge">{lowStockCount}</span>}
                   </NavLink>
                 );
@@ -123,8 +127,12 @@ export default function Layout() {
           >
             <MenuBars size={18} />
           </button>
-          <h1>{TITLES[location.pathname] || 'QUADRA Coffee'}</h1>
+          <h1>{t(TITLE_KEYS[location.pathname] || 'shopTitle')}</h1>
           <div className="spacer" />
+          <select aria-label={t('language')} className="input" style={{ width: 112, padding: '7px 9px' }} value={language} onChange={(e) => setLanguage(e.target.value)}>
+            <option value="vi">🇻🇳 VI</option><option value="en">🇬🇧 EN</option>
+            <option value="zh">🇨🇳 中文</option><option value="ko">🇰🇷 한국어</option><option value="ja">🇯🇵 日本語</option>
+          </select>
           <div className="user-chip" title={`${user?.fullName} (${user?.role})`}>
             <div className="avatar">{user?.fullName?.charAt(0)?.toUpperCase() || 'Q'}</div>
             <div className="meta">

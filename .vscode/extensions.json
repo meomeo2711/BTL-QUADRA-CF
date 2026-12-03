@@ -1,0 +1,12 @@
+{
+  // QUADRA Coffee - VS Code Extensions
+  "recommendations": [
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+    "bradlc.vscode-tailwindcss",
+    "dsznajder.es7-react-js-snippets",
+    "mrmlnc.vscode-duplicate",
+    "christian-kohler.path-intellisense",
+    "eamodio.gitlens"
+  ]
+}
