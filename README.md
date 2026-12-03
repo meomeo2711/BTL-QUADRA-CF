@@ -273,3 +273,5 @@ Quy ước commit: `feat|fix|refactor|docs|style(scope): mô tả ngắn`.
 - Quản lý Voucher: tạo mã giảm theo phần trăm hoặc số tiền, đặt giá trị đơn tối thiểu, bật/tắt và xóa mã.
 - POS: kiểm tra mã voucher trước khi áp dụng; máy chủ kiểm tra lại điều kiện khi tạo đơn và ghi nhận lượt sử dụng khi thanh toán thành công.
 - API mới: `/api/vouchers` (danh sách, tạo, cập nhật trạng thái, xóa, kiểm tra voucher).
+#   B T L - W E B -  
+ 
